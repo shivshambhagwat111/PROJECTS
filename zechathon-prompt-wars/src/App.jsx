@@ -1,6 +1,5 @@
-import React,{useState, useEffect} from 'react';
-import { BrowserRouter as Router, Route, Routes, useLocation } from 'react-router-dom';
-import supabase from './supabaseClient';
+import React from 'react';
+import { BrowserRouter as Router, Route, Routes, useLocation, Navigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import OnlineProvider from './context/OnlineContext';
 import InviteProvider from './context/InviteContext';
@@ -31,28 +30,17 @@ import LearnPage from './pages/LearnPage';
 import LandingPage from './pages/LandingPage';
 import NotificationPage from './pages/NotificationPage';
 import LeaderboardPage from './pages/LeaderboardPage';
+import SettingsPage from './pages/SettingsPage';
+import HistoryPage from './pages/HistoryPage';
+import AchievementsPage from './pages/AchievementsPage';
+import CommunityPage from './pages/CommunityPage';
+import InfoPage from './pages/InfoPage';
+import InviteWatcher from './components/InviteWatcher';
+import { ToastContainer } from 'react-toastify';
+import 'react-toastify/dist/ReactToastify.css';
 
 function AnimatedRoutes() {
-  const [session, setSession] = useState(null);
-
   const location = useLocation();
-
-   useEffect(() => {
-    // Get current session on load
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-    });
-
-    // Subscribe to auth changes
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-    });
-
-    // Cleanup on unmount
-    return () => {
-      listener.subscription.unsubscribe();
-    };
-  }, []);
 
   return (
     <AnimatePresence mode="wait">
@@ -83,6 +71,13 @@ function AnimatedRoutes() {
         <Route path="/learn" element={<LearnPage />} />
         <Route path="/notifications" element={<NotificationPage />} />
         <Route path="/leaderboard" element={<LeaderboardPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/profile" element={<SettingsPage />} />
+        <Route path="/history" element={<HistoryPage />} />
+        <Route path="/achievements" element={<AchievementsPage />} />
+        <Route path="/community" element={<CommunityPage />} />
+        <Route path="/info/:slug" element={<InfoPage />} />
+        <Route path="*" element={<Navigate to="/home" replace />} />
       </Routes>
     </AnimatePresence>
   );
@@ -94,6 +89,8 @@ function App() {
       <InviteProvider>
         <Router>
           <AnimatedRoutes  />
+          <InviteWatcher />
+          <ToastContainer position="bottom-right" theme="dark" autoClose={2500} />
         </Router>
       </InviteProvider>
     </OnlineProvider>

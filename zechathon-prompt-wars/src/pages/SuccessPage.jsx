@@ -1,10 +1,11 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { FiHome, FiSettings, FiShield, FiCheckCircle, FiClock, FiMapPin, FiSmartphone, FiArrowRight, FiZap } from 'react-icons/fi';
 
 const SuccessPage = () => {
   const navigate = useNavigate();
+  const confirmEmail = useLocation().state?.confirmEmail;
 
   return (
     <motion.div
@@ -60,7 +61,7 @@ const SuccessPage = () => {
           transition={{ delay: 2.2, duration: 0.5 }}
           className="text-gray-400 mb-8"
         >
-          Welcome to the future. Your digital identity has been verified and access has been granted.
+          {confirmEmail ? `Almost there. Open the confirmation link sent to ${confirmEmail}, then log in.` : 'Welcome to the future. Your account is ready.'}
         </motion.p>
 
         <motion.div
@@ -69,10 +70,10 @@ const SuccessPage = () => {
           transition={{ delay: 2.4, duration: 0.5 }}
         >
           <button
-            onClick={() => navigate('/home')}
+            onClick={() => navigate(confirmEmail ? '/login' : '/home')}
             className="w-full flex items-center justify-center gap-3 p-4 bg-gradient-to-r from-brand-gradient-start to-brand-gradient-end text-white font-bold rounded-lg hover:opacity-90 transition-all shadow-[0_0_20px_rgba(34,211,238,0.4)] btn-glow"
           >
-            <FiHome /> GO TO HOME NOW <FiArrowRight />
+            <FiHome /> {confirmEmail ? 'GO TO LOGIN' : 'GO TO HOME NOW'} <FiArrowRight />
           </button>
         </motion.div>
       </div>

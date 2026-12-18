@@ -1,10 +1,12 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Link, useNavigate } from 'react-router-dom';
-import { LogIn, UserPlus, Play, HelpCircle, Globe, Settings, BrainCircuit, Trophy, Users } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { LogIn, UserPlus, Play, HelpCircle, Settings, BrainCircuit, Trophy, Users } from 'lucide-react';
 
-const SideNavItem = ({ icon: Icon, label, delay }) => (
-  <motion.div
+const SideNavItem = ({ icon: Icon, label, delay, onClick }) => (
+  <motion.button
+    type="button"
+    onClick={onClick}
     initial={{ opacity: 0, x: 50 }}
     animate={{ opacity: 1, x: 0 }}
     transition={{ duration: 0.5, delay: delay }}
@@ -14,7 +16,7 @@ const SideNavItem = ({ icon: Icon, label, delay }) => (
       <Icon className="w-6 h-6 text-cyan-400 transition-all duration-300 group-hover:text-white" />
     </div>
     <span className="text-xs text-gray-300 group-hover:text-white transition-colors duration-300">{label}</span>
-  </motion.div>
+  </motion.button>
 );
 
 const FeatureCard = ({ icon: Icon, title, description, delay }) => (
@@ -31,6 +33,7 @@ const FeatureCard = ({ icon: Icon, title, description, delay }) => (
 );
 
 function LandingPage() {
+  const navigate = useNavigate();
   return (
     <div
       className="min-h-screen w-full bg-cover bg-center bg-no-repeat flex items-center justify-center p-4"
@@ -81,7 +84,7 @@ function LandingPage() {
             transition={{ duration: 0.5, delay: 0.8 }}
             className="mt-6 max-w-xl text-gray-300"
           >
-            Enter the ultimate battleground of creativity and artificial intelligence. Challenge minds, craft prompts, and dominate the digital arena.
+            Practise prompting AI models on real finance tasks, at no cost. Built for students and finance professionals: write a prompt, get judged, climb the leaderboard.
           </motion.p>
 
           <motion.div 
@@ -90,13 +93,13 @@ function LandingPage() {
             transition={{ duration: 0.5, delay: 1 }}
             className="mt-8 flex flex-col md:flex-row items-center justify-center gap-4 w-full"
           >
-            <button className="button-glow w-full md:w-auto flex items-center justify-center gap-2 px-6 py-3 bg-transparent border-2 border-cyan-400 text-cyan-400 font-bold rounded-md transition-all duration-300 hover:bg-cyan-400 hover:text-black">
-              <LogIn size={20} /><Link to='/login'> LOGIN</Link>
+            <button onClick={() => navigate("/login")} className="button-glow w-full md:w-auto flex items-center justify-center gap-2 px-6 py-3 bg-transparent border-2 border-cyan-400 text-cyan-400 font-bold rounded-md transition-all duration-300 hover:bg-cyan-400 hover:text-black">
+              <LogIn size={20} /> LOGIN
             </button>
-            <button className="button-glow w-full md:w-auto flex items-center justify-center gap-2 px-6 py-3 bg-cyan-400 text-black font-bold rounded-md transition-all duration-300 hover:bg-cyan-300 shadow-cyan-glow">
-              <UserPlus size={20} /> <Link to='/signup'>SIGN UP</Link>
+            <button onClick={() => navigate("/signup")} className="button-glow w-full md:w-auto flex items-center justify-center gap-2 px-6 py-3 bg-cyan-400 text-black font-bold rounded-md transition-all duration-300 hover:bg-cyan-300 shadow-cyan-glow">
+              <UserPlus size={20} /> SIGN UP
             </button>
-            <button className="button-glow w-full md:w-auto flex items-center justify-center gap-2 px-6 py-3 bg-transparent border-2 border-cyan-400 text-cyan-400 font-bold rounded-md transition-all duration-300 hover:bg-cyan-400 hover:text-black">
+            <button onClick={() => navigate('/battle-mode')} className="button-glow w-full md:w-auto flex items-center justify-center gap-2 px-6 py-3 bg-transparent border-2 border-cyan-400 text-cyan-400 font-bold rounded-md transition-all duration-300 hover:bg-cyan-400 hover:text-black">
               <Play size={20} /> PLAY AS GUEST
             </button>
           </motion.div>
@@ -110,9 +113,8 @@ function LandingPage() {
       </motion.div>
 
       <div className="fixed right-4 top-1/2 -translate-y-1/2 flex flex-col space-y-6">
-        <SideNavItem icon={HelpCircle} label="Help" delay={1.8} />
-        <SideNavItem icon={Globe} label="Language" delay={2.0} />
-        <SideNavItem icon={Settings} label="Settings" delay={2.2} />
+        <SideNavItem icon={HelpCircle} label="Help" delay={1.8} onClick={() => navigate('/info/faq')} />
+        <SideNavItem icon={Settings} label="Settings" delay={2.0} onClick={() => navigate('/settings')} />
       </div>
     </div>
   );

@@ -38,7 +38,7 @@ const LeaderboardPage = () => {
     setRows(data || []);
 
     // Names are optional: if profiles can't be read, players show as "Player N".
-    const { data: profileRows } = await supabase.from('profiles').select('email, username, first_name');
+    const { data: profileRows } = await supabase.from('zpw_profiles').select('email, username, first_name');
     const map = {};
     (profileRows || []).forEach((p) => {
       if (p.email) map[p.email.trim().toLowerCase()] = p;

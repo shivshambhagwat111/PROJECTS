@@ -2,12 +2,49 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiPlay, FiSearch, FiBell, FiUser, FiEye } from 'react-icons/fi';
-import { FaTrophy, FaTwitter, FaDiscord, FaGithub } from 'react-icons/fa';
+import { FaTrophy } from 'react-icons/fa';
 import { Rocket, Swords } from 'lucide-react';
 import Countdown from 'react-countdown';
 import supabase from '../supabaseClient';
 import UserStatus from '../components/UserStatus';
 import InviteNotifications from '../components/InviteNotifications';
+import { Modal, Button, formatDuration } from '../components/ui';
+import { getHistory, read, write, KEYS } from '../lib/storage';
+import { playerStats } from '../lib/stats';
+import { EVENTS, eventWindow } from '../lib/events';
+import { CHALLENGES } from '../lib/battle';
+import { MODELS } from '../lib/models';
+import useStandings from '../hooks/useStandings';
+import { useOnlineStatus } from '../context/OnlineContext';
+import { notifySuccess, notifyInfo } from '../lib/notify';
+
+const SEARCHABLE = [
+  ['Solo battle', '/solo-battle-setup'], ['Team battle', '/team-battle-setup'], ['vs AI battle', '/vs-ai-battle-setup'],
+  ['Model vs model', '/battle-mode'], ['Events and tournaments', '/events'], ['Leaderboard rankings', '/leaderboard'],
+  ['Battle history', '/history'], ['Achievements', '/achievements'], ['Community players', '/community'],
+  ['Learn lessons quizzes', '/learn'], ['Notifications invites', '/notifications'], ['Settings profile API key', '/settings'], ['Help FAQ', '/info/faq'],
+  ...MODELS.map((m) => [m.name, '/vs-ai-battle-setup', { preset: { selectedModel: m.id } }]),
+];
+
+const SearchBox = () => {
+  const navigate = useNavigate();
+  const [query, setQuery] = useState('');
+  const matches = query.trim() ? SEARCHABLE.filter(([label]) => label.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 6) : [];
+  const go = ([, path, state]) => { setQuery(''); navigate(path, { state }); };
+
+  return (
+    <form className="relative hidden md:block" onSubmit={(e) => { e.preventDefault(); if (matches[0]) go(matches[0]); }}>
+      <input type="text" aria-label="Search" placeholder="Search..." value={query} onChange={(e) => setQuery(e.target.value)} className="bg-black/30 border border-gray-700 rounded-full py-2 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-brand-pink/50 w-48" />
+      <FiSearch className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+      {query.trim() && (
+        <ul className="absolute mt-2 w-64 right-0 bg-[#10142c] border border-gray-700 rounded-xl overflow-hidden z-50 text-sm">
+          {matches.map((m) => <li key={m[0]}><button type="button" onClick={() => go(m)} className="w-full text-left px-4 py-2 hover:bg-gray-700">{m[0]}</button></li>)}
+          {!matches.length && <li className="px-4 py-2 text-gray-400">No matches</li>}
+        </ul>
+      )}
+    </form>
+  );
+};
 
 const StatCard = ({ icon, value, label, delay }) => (
   <motion.div
@@ -27,23 +64,58 @@ const HomePage = () => {
   const [showWelcome, setShowWelcome] = useState(true);
   const navigate = useNavigate();
   const location = useLocation();
-  const email = location.state?.email;
+  const [sessionEmail, setSessionEmail] = useState(null);
+  const email = location.state?.email || sessionEmail;
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSessionEmail(session?.user?.email ?? null);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSessionEmail(session?.user?.email ?? null);
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
   const [userName, setUserName] = useState('');
   const [loadingName, setLoadingName] = useState(true);
 
+  const stats = playerStats(getHistory());
+  const standings = useStandings();
+  const { onlineUsers } = useOnlineStatus();
+  const onlineCount = Object.values(onlineUsers).filter((u) => u.status === 'online').length;
+  const [showDemo, setShowDemo] = useState(false);
+  const tournament = EVENTS.find((e) => e.id === 'neon-speedway');
+  const [tournamentStart] = useState(() => eventWindow(tournament).start);
+  const [registered, setRegistered] = useState(() => Boolean(read(KEYS.events, {})[tournament.id]));
+  const dailyChallenge = CHALLENGES[Math.floor(Date.now() / 86400000) % CHALLENGES.length];
+
+  const toggleRegistration = () => {
+    const saved = read(KEYS.events, {});
+    if (registered) delete saved[tournament.id];
+    else saved[tournament.id] = { since: Date.now() };
+    write(KEYS.events, saved);
+    setRegistered(!registered);
+    (registered ? notifyInfo : notifySuccess)(registered ? 'Registration cancelled.' : `Registered for ${tournament.title}!`);
+  };
+
   useEffect(() => {
   const fetchUserName = async () => {
-    if (!email) return;
+    if (!email) {
+      setUserName('');
+      setLoadingName(false);
+      return;
+    }
     setLoadingName(true);
     const { data, error } = await supabase
-      .from('profiles')
+      .from('zpw_profiles')
       .select('first_name, last_name, username')
       .eq('email', email)
-      .single();
+      .limit(1)
+      .maybeSingle();
     if (error) {
       setUserName('User');
-    } else if (data) {
-      setUserName(data.first_name || data.username || 'User');
+    } else {
+      setUserName(data?.first_name || data?.username || 'User');
     }
     setLoadingName(false);
   };
@@ -109,17 +181,14 @@ const HomePage = () => {
               <NavLink path="/battle-mode">Battles</NavLink>
               <NavLink path="/events">Events</NavLink>
               <NavLink path="/learn">Learn</NavLink>
-							  <NavLink path="/learn">Dashboard</NavLink>
+							  <NavLink path="/history">History</NavLink>
             </nav>
             <div className="flex items-center gap-4">
-              <div className="relative hidden md:block">
-                <input type="text" placeholder="Search..." className="bg-black/30 border border-gray-700 rounded-full py-2 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-brand-pink/50 w-48" />
-                <FiSearch className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
-              </div>
+              <SearchBox />
               {/* Friend Invite Notifications */}
               <InviteNotifications />
               <button onClick={() => navigate('/notifications', { state: { email }})} className="p-2 rounded-full hover:bg-gray-800 transition"><FiBell /></button>
-              <button className="p-2 rounded-full hover:bg-gray-800 transition"><FiUser /></button>
+              <button onClick={() => navigate("/settings")} className="p-2 rounded-full hover:bg-gray-800 transition"><FiUser /></button>
               {email ? (
     <button
       className="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-5 rounded-full text-sm btn-glow-cyan"
@@ -134,9 +203,7 @@ const HomePage = () => {
       Logout
     </button>
   ) : (
-    <button className="bg-brand-cyan text-brand-dark font-bold py-2 px-5 rounded-full text-sm btn-glow-cyan">
-      <Link to='/login'>Login</Link>
-    </button>
+    <Link to="/login" className="bg-brand-cyan text-brand-dark font-bold py-2 px-5 rounded-full text-sm btn-glow-cyan">Login</Link>
   )}
             </div>
           </div>
@@ -167,13 +234,13 @@ const HomePage = () => {
                 </AnimatePresence>
                 <h2 className="text-5xl md:text-7xl font-bold font-orbitron my-4 text-glow-pink">Battle with AI.<br />Level Up Your Skills.</h2>
                 <p className="max-w-lg text-gray-300 mb-8">
-                  Challenge AI models, compete with players, and master the art of prompt engineering in epic battles.
+                  For students and finance professionals: practise prompting AI on real finance tasks, free. Battle the AI or other players and see exactly how you scored.
                 </p>
                 <div className="flex items-center gap-4">
                   <motion.button onClick={() => navigate('/battle-mode', { state: { email } })} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="flex items-center gap-2 bg-brand-cyan text-brand-dark font-bold py-3 px-8 rounded-full btn-glow-cyan">
                     <Rocket size={20} /> Start Battle
                   </motion.button>
-                  <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="flex items-center gap-2 bg-black/30 border border-brand-cyan text-brand-cyan py-3 px-8 rounded-full hover:bg-brand-cyan/10 transition">
+                  <motion.button onClick={() => setShowDemo(true)} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="flex items-center gap-2 bg-black/30 border border-brand-cyan text-brand-cyan py-3 px-8 rounded-full hover:bg-brand-cyan/10 transition">
                     <FiPlay /> Watch Demo
                   </motion.button>
                 </div>
@@ -189,7 +256,8 @@ const HomePage = () => {
                   <h3 className="font-orbitron text-xl text-glow-cyan">Next Tournament</h3>
                   <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse-red shadow-[0_0_8px_rgba(239,68,68,0.8)]"></div>
                 </div>
-                <Countdown date={Date.now() + 1000 * 60 * 60 * 24 * 2 + 1000 * 60 * 60 * 14 + 1000 * 60 * 27} renderer={countdownRenderer} />
+                <Countdown date={tournamentStart} renderer={countdownRenderer} />
+                <p className="text-sm text-gray-400 mt-3 text-center">{tournament.title} · {new Date(tournamentStart).toLocaleString()}</p>
               </motion.div>
             </div>
           </section>
@@ -204,16 +272,16 @@ const HomePage = () => {
                           whileInView={{ opacity: 1, x: 0 }}
                           viewport={{ once: true }}
                           transition={{ duration: 0.5, delay: 0.2 }}
-                          className="text-3xl font-bold font-orbitron mb-2 text-glow-cyan">{loadingName ? "Loading..." : `Welcome back, ${userName}!`}</motion.h3>
+                          className="text-3xl font-bold font-orbitron mb-2 text-glow-cyan">{loadingName ? "Loading..." : userName ? `Welcome back, ${userName}!` : "Welcome, challenger!"}</motion.h3>
                       <motion.p 
                           initial={{ opacity: 0, x: -20 }}
                           whileInView={{ opacity: 1, x: 0 }}
                           viewport={{ once: true }}
                           transition={{ duration: 0.5, delay: 0.3 }}
-                          className="text-gray-400 mb-6">Level 7 Prompt Master</motion.p>
+                          className="text-gray-400 mb-6">Level {stats.level} · {stats.battles ? `${stats.battles} battles played` : "Play your first battle to start levelling up"}</motion.p>
                       <div className="grid grid-cols-2 gap-4 mb-6">
-                          <StatCard icon={<FaTrophy className="mx-auto text-brand-cyan text-2xl"/>} value="24" label="Battles Won" delay={0.4} />
-                          <StatCard icon={<FaTrophy className="mx-auto text-brand-cyan text-2xl"/>} value="1,250" label="XP Points" delay={0.5} />
+                          <StatCard icon={<FaTrophy className="mx-auto text-brand-cyan text-2xl"/>} value={stats.wins} label="Battles Won" delay={0.4} />
+                          <StatCard icon={<FaTrophy className="mx-auto text-brand-cyan text-2xl"/>} value={stats.xp.toLocaleString()} label="XP Points" delay={0.5} />
                       </div>
                       <motion.div 
                           initial={{ opacity: 0, y: 20 }}
@@ -227,12 +295,12 @@ const HomePage = () => {
                                   className="bg-brand-green h-2.5 rounded-full" 
                                   style={{boxShadow: "0 0 8px #22C55E"}}
                                   initial={{ width: 0 }}
-                                  whileInView={{ width: '89%' }}
+                                  whileInView={{ width: `${stats.winRate}%` }}
                                   viewport={{ once: true }}
                                   transition={{ duration: 1, delay: 0.8 }}
                               />
                           </div>
-                          <p className="text-2xl font-bold font-orbitron mt-2 text-brand-green">89%</p>
+                          <p className="text-2xl font-bold font-orbitron mt-2 text-brand-green">{stats.winRate}%</p>
                       </motion.div>
                       <motion.button 
                           initial={{ opacity: 0, y: 20 }}
@@ -277,44 +345,28 @@ const HomePage = () => {
               transition={{ duration: 0.5 }}
               className="text-4xl font-bold font-orbitron text-center mb-12 text-glow-pink relative z-10">Featured Battles</motion.h2>
             <div className="grid md:grid-cols-2 gap-8 relative z-10">
-              <motion.div 
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5, delay: 0.2 }}
-                className="bg-black/30 backdrop-blur-md border border-brand-cyan/20 rounded-2xl p-6 card-border-glow">
+              <div className="bg-black/30 backdrop-blur-md border border-brand-cyan/20 rounded-2xl p-6 card-border-glow">
                 <div className="flex justify-between items-start mb-4">
-                  <h3 className="text-xl font-bold font-orbitron">AI GPT-4 vs UX Pilot</h3>
-                  <span className="bg-red-500 text-white text-xs font-bold px-3 py-1 rounded-full">LIVE</span>
+                  <h3 className="text-xl font-bold font-orbitron">Challenge of the Day</h3>
+                  <span className="bg-red-500 text-white text-xs font-bold px-3 py-1 rounded-full">TODAY</span>
                 </div>
-                <p className="text-gray-400 mb-4 text-sm">Creative writing challenge: Generate a compelling story opening in under 100 words.</p>
-                <div className="flex justify-between items-center text-sm text-gray-400 mb-6">
-                  <span className="flex items-center gap-2"><FiEye /> 107 watching</span>
-                  <span>Prize: 500 XP</span>
-                </div>
-                <button className="w-full flex items-center justify-center gap-2 bg-brand-cyan text-brand-dark font-bold py-3 rounded-full btn-glow-cyan">
+                <p className="text-gray-400 mb-4 text-sm">{dailyChallenge.text}</p>
+                <p className="text-sm text-gray-400 mb-6">{dailyChallenge.type}</p>
+                <button onClick={() => navigate('/vs-ai-battle-setup', { state: { preset: { scenarioType: dailyChallenge.type } } })} className="w-full flex items-center justify-center gap-2 bg-brand-cyan text-brand-dark font-bold py-3 rounded-full btn-glow-cyan">
                   <Swords size={20} /> Join Battle
                 </button>
-              </motion.div>
-              <motion.div 
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5, delay: 0.4 }}
-                className="bg-black/30 backdrop-blur-md border border-brand-cyan/20 rounded-2xl p-6 card-border-glow">
+              </div>
+              <div className="bg-black/30 backdrop-blur-md border border-brand-cyan/20 rounded-2xl p-6 card-border-glow">
                 <div className="flex justify-between items-start mb-4">
-                  <h3 className="text-xl font-bold font-orbitron">Player Tournament</h3>
-                  <span className="bg-yellow-500 text-white text-xs font-bold px-3 py-1 rounded-full">STARTING SOON</span>
+                  <h3 className="text-xl font-bold font-orbitron">{tournament.title}</h3>
+                  <span className="bg-yellow-500 text-white text-xs font-bold px-3 py-1 rounded-full">WEEKLY</span>
                 </div>
-                <p className="text-gray-400 mb-4 text-sm">Weekly championship: Best prompt engineering techniques competition.</p>
-                <div className="flex justify-between items-center text-sm text-gray-400 mb-6">
-                  <span className="font-bold text-white">$500 Prize Pool</span>
-                  <span>32 registered</span>
-                </div>
-                <button className="w-full flex items-center justify-center gap-2 bg-brand-green text-white font-bold py-3 rounded-full btn-glow-green">
-                  <FaTrophy /> Register
+                <p className="text-gray-400 mb-4 text-sm">{tournament.description}</p>
+                <p className="text-sm text-gray-400 mb-6">Starts in {formatDuration((tournamentStart - Date.now()) / 1000)}</p>
+                <button onClick={toggleRegistration} className="w-full flex items-center justify-center gap-2 bg-brand-green text-white font-bold py-3 rounded-full btn-glow-green">
+                  <FaTrophy /> {registered ? 'Registered (click to cancel)' : 'Register'}
                 </button>
-              </motion.div>
+              </div>
             </div>
           </section>
 
@@ -330,20 +382,17 @@ const HomePage = () => {
                       className="md:col-span-2 bg-black/30 backdrop-blur-md border border-brand-cyan/20 rounded-2xl p-6 card-border-glow">
                       <h3 className="text-2xl font-bold font-orbitron mb-6 text-glow-pink">Latest Updates</h3>
                       <div className="space-y-4">
-                          <div className="bg-black/20 p-4 rounded-lg">
-                              <div className="flex justify-between items-center mb-1">
-                                  <h4 className="font-bold text-brand-cyan font-orbitron">New AI Model Added: Gemini Pro</h4>
-                                  <span className="text-xs text-gray-500">2 hours ago</span>
-                              </div>
-                              <p className="text-sm text-gray-400">Challenge the latest Google AI model in creative and analytical battles.</p>
-                          </div>
-                          <div className="bg-black/20 p-4 rounded-lg">
-                              <div className="flex justify-between items-center mb-1">
-                                  <h4 className="font-bold text-brand-cyan font-orbitron">Achievement System Update</h4>
-                                  <span className="text-xs text-gray-500">1 day ago</span>
-                              </div>
-                              <p className="text-sm text-gray-400">New badges and rewards for consistent players and top performers.</p>
-                          </div>
+                          {[
+                            ['Real finance challenges', 'Sixteen tasks across financial analysis, valuation, risk and personal finance.'],
+                            ['New model line-up', 'Google Gemma 4, NVIDIA Nemotron 3 Ultra and Z.ai GLM 5.3 are now available in every battle mode.'],
+                            ['Achievements and history', 'Your battles now unlock badges and can be reviewed with judge-by-judge analytics.'],
+                            ['Team matches', 'Set up two teams, choose the rules and play multi-round matches.'],
+                          ].map(([title, text]) => (
+                            <div key={title} className="bg-black/20 p-4 rounded-lg">
+                              <h4 className="font-bold text-brand-cyan font-orbitron mb-1">{title}</h4>
+                              <p className="text-sm text-gray-400">{text}</p>
+                            </div>
+                          ))}
                       </div>
                   </motion.div>
 
@@ -356,9 +405,10 @@ const HomePage = () => {
                           className="bg-black/30 backdrop-blur-md border border-brand-cyan/20 rounded-2xl p-6 card-border-glow">
                           <h3 className="text-xl font-bold font-orbitron mb-4">Top Players</h3>
                           <ul className="space-y-3 text-sm">
-                              <li className="flex items-center justify-between"><span className="flex items-center gap-2"><img src="https://i.pravatar.cc/24?u=a" alt="avatar" className="w-6 h-6 rounded-full" /> Sarah Chen</span> <span className="font-bold text-brand-green">94%</span></li>
-                              <li className="flex items-center justify-between"><span className="flex items-center gap-2"><img src="https://i.pravatar.cc/24?u=b" alt="avatar" className="w-6 h-6 rounded-full" /> Mike Rodriguez</span> <span className="font-bold text-brand-green">91%</span></li>
-                              <li className="flex items-center justify-between"><span className="flex items-center gap-2"><img src="https://i.pravatar.cc/24?u=c" alt="avatar" className="w-6 h-6 rounded-full" /> Emma Wilce</span> <span className="font-bold text-brand-green">88%</span></li>
+                              {standings.players.slice(0, 3).map((player) => (
+                                <li key={player.email} className="flex items-center justify-between"><span>#{player.rank} {player.name}</span> <span className="font-bold text-brand-green">{player.winRate}%</span></li>
+                              ))}
+                              {!standings.players.length && <li className="text-gray-400">{standings.loading ? 'Loading...' : 'No ranked players yet.'}</li>}
                           </ul>
                       </motion.div>
 
@@ -370,9 +420,9 @@ const HomePage = () => {
                           className="bg-black/30 backdrop-blur-md border border-brand-cyan/20 rounded-2xl p-6 card-border-glow">
                           <h3 className="text-xl font-bold font-orbitron mb-4">Community Stats</h3>
                           <ul className="space-y-2 text-sm text-gray-300">
-                              <li className="flex justify-between">Active Players <span className="font-bold text-white">12,647</span></li>
-                              <li className="flex justify-between">Battles Today <span className="font-bold text-white">3,256</span></li>
-                              <li className="flex justify-between">Total Battles <span className="font-bold text-white">1.2M</span></li>
+                              <li className="flex justify-between">Registered players <span className="font-bold text-white">{standings.totalPlayers || '—'}</span></li>
+                              <li className="flex justify-between">Online now <span className="font-bold text-white">{onlineCount}</span></li>
+                              <li className="flex justify-between">Ranked battles <span className="font-bold text-white">{standings.totalBattles}</span></li>
                           </ul>
                       </motion.div>
                   </div>
@@ -407,15 +457,24 @@ const HomePage = () => {
                   viewport={{ once: true }}
                   transition={{ duration: 0.5 }}
                   className="bg-black/30 backdrop-blur-md border border-brand-cyan/20 rounded-2xl p-10 text-center card-border-glow">
-                  <h2 className="text-3xl font-bold font-orbitron mb-2 text-glow-cyan">Stay Updated</h2>
-                  <p className="text-gray-200 mb-6">Get weekly tips and battle highlights.</p>
-                  <form className="flex flex-col sm:flex-row justify-center items-center gap-4 max-w-md mx-auto">
-                      <input type="email" placeholder="Your email" className="w-full sm:w-auto flex-grow bg-black/20 border border-brand-cyan/50 rounded-full py-3 px-5 text-white placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-cyan" />
-                      <button type="submit" className="w-full sm:w-auto bg-brand-cyan text-brand-dark font-bold py-3 px-8 rounded-full btn-glow-cyan">Subscribe</button>
-                  </form>
+                  <h2 className="text-3xl font-bold font-orbitron mb-2 text-glow-cyan">Never Miss a Battle</h2>
+                  <p className="text-gray-200 mb-6">Register for events and get a reminder while the app is open.</p>
+                  <Button onClick={() => navigate('/events')}>See events</Button>
               </motion.div>
           </section>
         </main>
+
+        {showDemo && (
+          <Modal title="How a battle works" onClose={() => setShowDemo(false)}>
+            <ol className="list-decimal pl-5 space-y-2 text-sm text-gray-300 mb-5">
+              <li>Pick a mode and an AI model.</li>
+              <li>Read the challenge and write a prompt before the timer ends.</li>
+              <li>The model answers your prompt; your opponent does the same.</li>
+              <li>An AI judge scores both out of 100 and the higher score wins.</li>
+            </ol>
+            <Button onClick={() => navigate('/vs-ai-battle-setup')}>Try it now</Button>
+          </Modal>
+        )}
 
         {/* Footer */}
         <footer className="bg-brand-dark-secondary border-t border-brand-pink/20 mt-16">
@@ -425,31 +484,18 @@ const HomePage = () => {
                       <h3 className="font-bold font-orbitron text-lg mb-4">Zecathon</h3>
                       <p className="text-gray-400">The ultimate platform for AI prompt engineering battles.</p>
                   </div>
-                  <div>
-                      <h3 className="font-bold font-orbitron text-lg mb-4">Quick Links</h3>
+                  {[
+                    ['Quick Links', [['About Us', '/info/about'], ['Tournaments', '/events'], ['Leaderboard', '/leaderboard'], ['FAQ', '/info/faq']]],
+                    ['Legal', [['Terms of Service', '/info/terms'], ['Privacy Policy', '/info/privacy'], ['Cookie Policy', '/info/cookies']]],
+                    ['Explore', [['Community', '/community'], ['Learn', '/learn'], ['Support', '/info/support']]],
+                  ].map(([heading, links]) => (
+                    <div key={heading}>
+                      <h3 className="font-bold font-orbitron text-lg mb-4">{heading}</h3>
                       <ul className="space-y-2 text-gray-400">
-                          <li><a href="#" className="hover:text-brand-pink transition">About Us</a></li>
-                          <li><a href="#" className="hover:text-brand-pink transition">Tournaments</a></li>
-                          <li><Link to="/leaderboard" state={location.state} className="hover:text-brand-pink transition">Leaderboard</Link></li>
-                          <li><a href="#" className="hover:text-brand-pink transition">FAQ</a></li>
+                        {links.map(([label, to]) => <li key={to}><Link to={to} className="hover:text-brand-pink transition">{label}</Link></li>)}
                       </ul>
-                  </div>
-                  <div>
-                      <h3 className="font-bold font-orbitron text-lg mb-4">Legal</h3>
-                      <ul className="space-y-2 text-gray-400">
-                          <li><a href="#" className="hover:text-brand-pink transition">Terms of Service</a></li>
-                          <li><a href="#" className="hover:text-brand-pink transition">Privacy Policy</a></li>
-                          <li><a href="#" className="hover:text-brand-pink transition">Cookie Policy</a></li>
-                      </ul>
-                  </div>
-                  <div>
-                      <h3 className="font-bold font-orbitron text-lg mb-4">Follow Us</h3>
-                      <div className="flex space-x-4 text-gray-400">
-                          <a href="#" className="hover:text-brand-pink transition"><FaTwitter size={20} /></a>
-                          <a href="#" className="hover:text-brand-pink transition"><FaDiscord size={20} /></a>
-                          <a href="#" className="hover:text-brand-pink transition"><FaGithub size={20} /></a>
-                      </div>
-                  </div>
+                    </div>
+                  ))}
               </div>
               <div className="mt-8 border-t border-gray-700 pt-4 text-center text-xs text-gray-500">
                   <p>&copy; {new Date().getFullYear()} Zecathon Prompt Wars. All rights reserved.</p>

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiEye, FiEyeOff, FiLogIn, FiUserPlus, FiAlertCircle } from 'react-icons/fi';
-import { FaGoogle, FaGithub } from 'react-icons/fa';
+import { FaGoogle } from 'react-icons/fa';
 import supabase from '../supabaseClient';
 
 const slides = [
@@ -216,7 +216,7 @@ const LoginPage = () => {
       <span className="px-2 bg-brand-dark-secondary text-gray-400">Or sign in with</span>
     </div>
   </div>
-  <div className="mt-6 grid grid-cols-2 gap-4">
+  <div className="mt-6 grid grid-cols-1 gap-4">
     <motion.button
       type="button"
       onClick={() => handleSocialLogin('google')}
@@ -224,13 +224,6 @@ const LoginPage = () => {
       className="w-full flex items-center justify-center gap-3 py-3 px-4 border border-gray-700 rounded-lg hover:bg-gray-900/50 text-white transition-all"
     >
       <FaGoogle /> Google
-    </motion.button>
-    <motion.button
-      type="button"
-      onClick={() => alert('GitHub login is not available.')}
-      className="w-full flex items-center justify-center gap-3 py-3 px-4 border border-gray-700 rounded-lg bg-gray-800 text-gray-400 cursor-not-allowed"
-    >
-      <FaGithub /> GitHub
     </motion.button>
   </div>
 </div>

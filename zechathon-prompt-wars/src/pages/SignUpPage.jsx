@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiEye, FiEyeOff, FiArrowRight, FiLogIn, FiAlertCircle } from 'react-icons/fi';
-import { FaGoogle, FaGithub } from 'react-icons/fa';
+import { FaGoogle } from 'react-icons/fa';
 import  supabase from '../supabaseClient';
 const slides = [
   {
@@ -90,6 +90,7 @@ const handleSignUp = async (e) => {
   email,
   password,
   options: {
+    emailRedirectTo: window.location.origin + '/login-success',
     data: {
       username,
       first_name: firstName,
@@ -104,82 +105,29 @@ const handleSignUp = async (e) => {
     return;
   }
 
-  // 2. Insert user profile into 'profiles' table
-  if (data?.user) {
-    console.log("User created successfully, now creating profile for:", data.user.id);
-      
-    try {
-      // First check if a profile already exists (to prevent duplicate key errors)
-      const { data: existingProfile } = await supabase
-        .from('profiles')
-        .select('id')
-        .eq('id', data.user.id)
-        .single();
-          
-      if (existingProfile) {
-        console.log("Profile already exists, updating instead");
-        // Update existing profile
-        const { error: updateError } = await supabase
-          .from('profiles')
-          .update({
-            email: email,
-            username: username,
-            first_name: firstName,
-            last_name: lastName
-          })
-          .eq('id', data.user.id);
-              
-        if (updateError) {
-          console.error("Profile update error:", updateError);
-          alert("Account created but profile could not be updated. Please try logging in.");
-        }
-      } else {
-        // Insert new profile
-        const { error: insertError } = await supabase
-          .from('profiles')
-          .insert([
-            {
-              id: data.user.id,
-              email: email,
-              username: username,
-              first_name: firstName,
-              last_name: lastName
-            }
-          ]);
-              
-        if (insertError) {
-          console.error("Profile creation error:", insertError);
-          alert("Account created but profile could not be saved. You may need to update your profile later.");
-        } else {
-          console.log("Profile created successfully");
-        }
-      }
-        
-      // Also create a user_presence record for this user
-      const { error: presenceError } = await supabase
-        .from('user_presence')
-        .upsert({
-          id: data.user.id,
-          status: 'online',
-          last_seen: new Date().toISOString()
-        });
-          
-      if (presenceError) {
-        console.error("Error creating presence record:", presenceError);
-      }
-    } catch (err) {
-      console.error("Error during profile creation:", err);
-      alert("Account created but there was an error setting up your profile.");
-    }
+  // Supabase answers a repeat sign-up with a user that has no identities.
+  if (data?.user && data.user.identities?.length === 0) {
+    alert('That email is already registered. Please log in instead.');
+    return;
   }
 
-  // 3. Redirect or show success
-  navigate('/success');
+  // The profile row is also created on first login (see OnlineContext).
+  if (data?.session) {
+    const { error: profileError } = await supabase
+      .from('zpw_profiles')
+      .upsert({ id: data.user.id, email, username, first_name: firstName, last_name: lastName });
+    if (profileError) console.error('Profile creation error:', profileError);
+  }
+
+  navigate('/success', { state: { confirmEmail: data?.session ? null : email } });
 };
 
-  
-  const handleSocialSignUp = () => {
-    navigate('/success');
+  const handleSocialSignUp = async () => {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin + '/login-success' },
+    });
+    if (error) alert(error.message);
   };
 
   const pageVariants = {
@@ -280,11 +228,11 @@ const handleSignUp = async (e) => {
             <form className="space-y-4" onSubmit={handleSignUp}>
               <div>
                 <label className="text-sm font-medium text-gray-400">First Name</label>
-                <input type="text" placeholder="John" value={firstName} onChange={e => setFirstName(e.target.value)} className="w-full mt-1 p-3 bg-gray-900/50 rounded-lg border border-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500/50 text-white" />
+                <input type="text" placeholder="Rahul" value={firstName} onChange={e => setFirstName(e.target.value)} className="w-full mt-1 p-3 bg-gray-900/50 rounded-lg border border-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500/50 text-white" />
               </div>
               <div>
                 <label className="text-sm font-medium text-gray-400">Last Name</label>
-                <input type="text" placeholder="Doe" value={lastName} onChange={e => setLastName(e.target.value)} className="w-full mt-1 p-3 bg-gray-900/50 rounded-lg border border-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500/50 text-white" />
+                <input type="text" placeholder="Sharma" value={lastName} onChange={e => setLastName(e.target.value)} className="w-full mt-1 p-3 bg-gray-900/50 rounded-lg border border-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500/50 text-white" />
               </div>
               <div>
                 <label className="text-sm font-medium text-gray-400">Username</label>
@@ -342,12 +290,9 @@ const handleSignUp = async (e) => {
                   <span className="px-2 bg-brand-dark-secondary text-gray-400">Or sign up with</span>
                 </div>
               </div>
-              <div className="mt-6 grid grid-cols-2 gap-4">
+              <div className="mt-6 grid grid-cols-1 gap-4">
                 <motion.button onClick={handleSocialSignUp} whileHover={{ y: -2 }} className="w-full flex items-center justify-center gap-3 py-3 px-4 border border-gray-700 rounded-lg hover:bg-gray-900/50 text-white transition-all">
                   <FaGoogle /> Google
-                </motion.button>
-                <motion.button onClick={handleSocialSignUp} whileHover={{ y: -2 }} className="w-full flex items-center justify-center gap-3 py-3 px-4 border border-gray-700 rounded-lg hover:bg-gray-900/50 text-white transition-all">
-                  <FaGithub /> GitHub
                 </motion.button>
               </div>
             </div>
