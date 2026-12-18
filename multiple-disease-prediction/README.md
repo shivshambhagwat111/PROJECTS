@@ -2,6 +2,8 @@
 
 A Streamlit app that predicts diabetes, heart disease and Parkinson's disease from clinical inputs, with one page per condition.
 
+**Live demo:** [https://projects-ddz8s59zgjko8svhx2by3a.streamlit.app/](https://projects-ddz8s59zgjko8svhx2by3a.streamlit.app/)
+
 ## Models
 | Condition | Model | Records | Test accuracy (single 80/20 split) |
 |---|---|---|---|
