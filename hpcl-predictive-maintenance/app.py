@@ -1,14 +1,13 @@
-from datetime import datetime, timedelta
+from datetime import date, timedelta
 
 from flask import Flask, jsonify
 import pickle
 import pandas as pd
-import requests
 
 from flask_cors import CORS
 
 app = Flask(__name__)
-CORS(app, support_credentials=True)
+CORS(app)
 
 SENSORS = [
     "vibration_mm_s", "bearing_temp_c", "motor_temp_c",
@@ -33,13 +32,6 @@ latest_by_asset = pd.concat(
 )
 
 
-def telegram_notifier(message="Maintenance needed"):
-    TOKEN = ""
-    CHAT_ID = ""
-    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage?chat_id={CHAT_ID}&text={message}"
-    requests.post(url)
-
-
 def status_for(health_score):
     if health_score >= 70:
         return "Healthy"
@@ -57,9 +49,7 @@ BASELINE_INTERVAL_DAYS = 30
 def recommended_interval_days(status, rul):
     """Risk-based inspection interval: shrink it for assets that are
     actually degrading, stretch it for healthy ones (bounded so a fast-RUL
-    healthy asset still isn't left unchecked for too long). This is what
-    lets the fleet-wide inspection count come in under the fixed baseline
-    instead of every asset being walked on the same fixed calendar."""
+    healthy asset still isn't left unchecked for too long)."""
     if status == "Critical":
         return 3
     if status == "Watch":
@@ -70,7 +60,7 @@ def recommended_interval_days(status, rul):
 def inspection_plan_for(row):
     rul, health_score, status = predict_row(row)
     interval = recommended_interval_days(status, rul)
-    next_due = (datetime.utcnow() + timedelta(days=interval)).date().isoformat()
+    next_due = (date.today() + timedelta(days=interval)).isoformat()
     severity_rank = {"Critical": 0, "Watch": 1, "Healthy": 2}[status]
     return {
         'asset_id': row['asset_id'],
@@ -95,51 +85,37 @@ def predict_row(row):
     return rul, health_score, status
 
 
+# Position of the simulated live feed; each /predict call moves it one reading on.
+feed_position = 0
+
+
 @app.route('/predict', methods=['GET', 'POST'])
 def calculate():
-    global time
-    try:
-        time = (time + 1) % len(samples)
-        row = samples.iloc[time]
+    global feed_position
+    feed_position = (feed_position + 1) % len(samples)
+    row = samples.iloc[feed_position]
 
-        rul, health_score, status = predict_row(row)
-        alert = status == "Critical"
-        message = (
-            f"HPCL Alert: {row['asset_id']} ({row['asset_type']}) health score "
-            f"{health_score}% - schedule urgent maintenance"
-            if alert else None
-        )
-        if alert:
-            telegram_notifier(message)
+    rul, health_score, status = predict_row(row)
+    alert = status == "Critical"
+    message = (
+        f"HPCL Alert: {row['asset_id']} ({row['asset_type']}) health score "
+        f"{health_score}% - schedule urgent maintenance"
+        if alert else None
+    )
 
-        return jsonify({
-            'asset_id': row['asset_id'],
-            'asset_type': row['asset_type'],
-            'health_score': health_score,
-            'rul': rul,
-            's_data': {s: float(row[s]) for s in SENSORS},
-            'time': int(time),
-            'status': status,
-            'alert': alert,
-            'message': message,
-            'damage_mechanism': row['damage_mechanism'],
-            'api571_ref': row['api571_ref'],
-            'mechanism_description': row['mechanism_description'],
-        }), 200
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
-
-
-@app.route('/getsensor', methods=['GET', 'POST'])
-def get_sensor_data():
-    global time
-    time = (time + 1) % len(samples)
-    row = samples.iloc[time]
     return jsonify({
         'asset_id': row['asset_id'],
         'asset_type': row['asset_type'],
+        'health_score': health_score,
+        'rul': rul,
         's_data': {s: float(row[s]) for s in SENSORS},
-        'time': int(time),
+        'time': feed_position,
+        'status': status,
+        'alert': alert,
+        'message': message,
+        'damage_mechanism': row['damage_mechanism'],
+        'api571_ref': row['api571_ref'],
+        'mechanism_description': row['mechanism_description'],
     }), 200
 
 
@@ -170,8 +146,8 @@ def inspection_plan():
     num_assets = len(plan)
     baseline_per_year = round(num_assets * 365 / BASELINE_INTERVAL_DAYS, 1)
     optimized_per_year = round(sum(365 / a['recommended_interval_days'] for a in plan), 1)
-    pct_reduction = round(
-        100 * (baseline_per_year - optimized_per_year) / baseline_per_year, 1
+    pct_change = round(
+        100 * (optimized_per_year - baseline_per_year) / baseline_per_year, 1
     ) if baseline_per_year else 0
 
     return jsonify({
@@ -180,11 +156,10 @@ def inspection_plan():
             'baseline_interval_days': BASELINE_INTERVAL_DAYS,
             'baseline_inspections_per_year': baseline_per_year,
             'optimized_inspections_per_year': optimized_per_year,
-            'pct_reduction': pct_reduction,
+            'pct_change': pct_change,
         },
     }), 200
 
 
 if __name__ == '__main__':
-    time = 0
-    app.run(debug=True)
+    app.run()

@@ -7,22 +7,21 @@ import NotFound from "./components/NotFound";
 import ProfilePage from "./components/ProfilePage";
 import InspectionPlanner from "./components/InspectionPlanner";
 import Reports from "./components/Reports";
+import ProtectedRoute from "./components/ProtectedRoute";
+
 function App() {
   return (
-    <div>
-      
-      <Routes>
-        <Route exact path="/" element={ <LandingPage/> } />
-        <Route path="/register" element={ <Register/> } />
-        <Route path="/login" element={ <Login/> } />
-        
-        <Route path="/dashboard" element={ <UserDashboard/> } />
-        <Route path="/profile" element={ <ProfilePage/> } />
-        <Route path="/inspection-plan" element={ <InspectionPlanner/>}/>
-        <Route path="/reports" element={ <Reports/>}/>
-        <Route path="*" element={<NotFound/>}/>
-      </Routes>
-    </div>
+    <Routes>
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/register" element={<Register />} />
+      <Route path="/login" element={<Login />} />
+
+      <Route path="/dashboard" element={<ProtectedRoute><UserDashboard /></ProtectedRoute>} />
+      <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
+      <Route path="/inspection-plan" element={<ProtectedRoute role="Manager"><InspectionPlanner /></ProtectedRoute>} />
+      <Route path="/reports" element={<ProtectedRoute><Reports /></ProtectedRoute>} />
+      <Route path="*" element={<NotFound />} />
+    </Routes>
   );
 }
 

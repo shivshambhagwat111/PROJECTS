@@ -19,13 +19,14 @@ not endorsed by Hindustan Petroleum Corporation Limited.
 
 ## Architecture
 
-Three services run independently:
-
 | Service | Stack | Port | Responsibility |
 |---|---|---|---|
-| ML backend | Flask + XGBoost + pandas | 5000 | Serves live sensor readings, RUL/health-score predictions (`/predict`), and the fleet overview (`/assets`) |
-| Auth/API backend | Node.js + Express + MongoDB (Mongoose) | 8000 | User registration/login (JWT), feedback, maintenance reminders |
-| Frontend | React + Tailwind + Chart.js | 3000 | Dashboard UI — fleet overview, live asset monitor, reports, calendar, profile |
+| ML backend | Flask + XGBoost + pandas | 5000 | Live sensor readings, RUL/health-score predictions, fleet overview and inspection plan |
+| Auth and feedback | Supabase (local via Docker, or hosted) | 54321 | User registration/login with roles, feedback storage |
+| Frontend | React + Tailwind + Chart.js | 3000 | Dashboard UI: fleet overview, live asset monitor, inspection planner, reports, profile |
+
+The Inspection Planner is shown only to users with the Manager role. This is a
+UI restriction: the Flask API itself is not authenticated.
 
 ## Data & Model
 
@@ -53,8 +54,9 @@ of the same type develop distinct, physically-plausible symptom fingerprints
 instead of decaying identically (see the `MECHANISMS` dict in
 `ml/generate_hpcl_assets.py`). It is metadata only — excluded from the
 model's training features — and is surfaced by the API (`damage_mechanism`,
-`api571_ref`, `mechanism_description`) and the dashboard for context on
-*why* an asset might be degrading, not just *that* it is. Descriptions are
+`api571_ref`, `mechanism_description`). The dashboard shows it in plain English
+(`frontend/src/components/DamageRisk.js`), without the reference codes, as
+general information rather than a diagnosis. Descriptions are
 original paraphrases of publicly documented failure-mode categories, not
 reproductions of API 571's copyrighted text.
 
@@ -88,26 +90,35 @@ not model inspection cost, or failures avoided or missed.
 
 ## Running it
 
-```bash
-# ML backend
-pip install flask flask-cors xgboost pandas requests
-python app.py                      # http://localhost:5000
+Needs Python, Node.js and Docker Desktop (running).
 
-# Auth backend (needs a MongoDB connection string in backend/.env as DB_URL=...)
-cd backend && npm install
-node index.js                      # http://localhost:8000
+```bash
+# Auth and feedback (first run downloads the Docker images)
+npx supabase start                 # prints API URL and anon key
+
+# Point the frontend at it
+cp frontend/.env.example frontend/.env   # then fill in the URL and anon key
+
+# ML backend, from the project root
+pip install flask flask-cors xgboost scikit-learn pandas
+python app.py                      # http://localhost:5000
 
 # Frontend
 cd frontend && npm install
 npm start                          # http://localhost:3000
 ```
 
+To use a hosted Supabase project instead, run
+`supabase/migrations/20261218000000_feedback.sql` in its SQL Editor and put its
+URL and anon key in `frontend/.env`.
+
 ## API contract (ML backend)
 
-- `GET/POST /predict` — advances a live-feed pointer and returns the current
+- `GET/POST /predict`: advances a live-feed pointer and returns the current
   asset's sensor readings plus `health_score`, `rul`, `status`
   (`Healthy`/`Watch`/`Critical`), an `alert`/`message` when critical, and
   `damage_mechanism` / `api571_ref` / `mechanism_description`.
-- `GET/POST /getsensor` — raw sensor snapshot only, no prediction.
-- `GET /assets` — fleet overview: one row per asset with its current
+- `GET /assets`: fleet overview, one row per asset with its current
   `health_score`, `rul`, `status`, `damage_mechanism`, and `api571_ref`.
+- `GET /inspection-plan`: recommended interval and next due date per asset,
+  plus a comparison with a fixed 30-day schedule.

@@ -1,96 +1,31 @@
-import React, { useEffect } from 'react'
-import { useState } from 'react';
-import { Link } from "react-router-dom";
-import { useNavigate } from "react-router-dom";
-import profile from '../images/profile.png'
+import React from 'react';
+import Navbar from './Navbar';
 import Feedback from './Feedback';
+import profile from '../images/profile.png';
+import { useAuth } from '../auth';
 
 const ProfilePage = () => {
-    const navigate = useNavigate();
-    const email = localStorage.getItem("email")
-    const type=localStorage.getItem("type")
-    console.log(email," type is: ",type)
-    const logout = () => {
-        localStorage.removeItem("token");
-localStorage.removeItem("type");
-        navigate("/");
-    };
+  const { email, role } = useAuth();
 
-    const getUserData = async () => {
-        try {
+  return (
+    <>
+      <Navbar />
+      <h1 className="text-center font-bold text-3xl sm:text-4xl mt-10 mb-8 text-hpcl-blue-900">Your Profile</h1>
 
-            const response = await fetch(`http://localhost:8000/${email}/getUserData`);
+      <div className="max-w-2xl mx-auto px-4">
+        <div className="flex flex-col sm:flex-row items-center gap-6 bg-white rounded-lg shadow p-6 border-t-4 border-hpcl-orange">
+          <img src={profile} alt="" width="120" height="120" className="rounded-lg" />
+          <dl className="min-w-0 text-lg">
+            <dt className="text-sm text-gray-500">Email</dt>
+            <dd className="font-bold break-all mb-3">{email}</dd>
+            <dt className="text-sm text-gray-500">Role</dt>
+            <dd className="font-bold">{role || 'Not set'}</dd>
+          </dl>
+        </div>
+        <Feedback />
+      </div>
+    </>
+  );
+};
 
-            if (response.ok) {
-                const result = await response.json();
-                
-
-            }
-
-
-        }
-        catch (err) {
-            console.log("error in get,", err);
-        }
-    }
-
-
-    
-
-
-    useEffect(() => {
-        getUserData();
-        
-
-    }, [])
-    // console.log("selected users", languageUsers)
-
-    
-  
-
-
-
-
-    return (
-        <>
-            <nav className="bg-hpcl-blue-700 p-4 text-white">
-                <div className="container mx-auto flex justify-between items-center">
-                    <div className="text-2xl font-bold">HPCL Asset Health</div>
-                    <ul className="flex space-x-4">
-                        <li><Link to="/dashboard" className="hover:text-hpcl-orange-400 text-lg">Home</Link></li>
-                        {type=="Manager" && (<li><Link to="/inspection-plan" className='hover:text-hpcl-orange-400 text-lg'>Inspection Planner</Link></li>)}
-                        <li><Link to="/reports" className='hover:text-hpcl-orange-400 text-lg'>Reports</Link></li>
-                        <li><Link to="/profile" className="hover:text-hpcl-orange-400 text-lg">Profile</Link></li>
-                        {}
-                        <li><button onClick={logout} className="hover:text-hpcl-orange-400 text-lg">Logout</button></li>
-                    </ul>
-                </div>
-            </nav>
-            <h1 className="text-center font-bold text-5xl mt-10 mb-10">Welcome to profile page</h1>
-
-            <div className="flex justify-center">
-                <div className="border-solid border-2 border-black p-3 rounded-lg m-10">
-                    <img src={profile} alt="profile img" width="200" height="200" style={{
-                        borderTopLeftRadius: '10px',
-                        borderTopRightRadius: '10px',
-                        borderBottomLeftRadius: '10px',
-                        borderBottomRightRadius: '10px',
-                    }} />
-                </div>
-
-                <div className="border-solid border-2 border-black p-4 m-10 flex flex-col gap-10">
-                    <h1 className="text-3xl font-bold">Email:{email}</h1>
-                    <h1 className="text-3xl font-bold">Type:{type}</h1>
-                    
-                </div>
-            </div>
-            <Feedback/>
-
-
-            
-
-        </>
-    )
-}
-
-export default ProfilePage
+export default ProfilePage;

@@ -1,237 +1,153 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Line } from 'react-chartjs-2';
-
-import 'chart.js/auto'
+import 'chart.js/auto';
 import axios from 'axios';
+import { API_URL } from '../constants';
+import DamageRisk from './DamageRisk';
+
+// Health score below this threshold is considered dangerous
+const THRESHOLD = 40;
+
+const SENSOR_LABELS = {
+  vibration_mm_s: ['Vibration', 'mm per second'],
+  bearing_temp_c: ['Bearing temp', '°C'],
+  motor_temp_c: ['Motor temp', '°C'],
+  discharge_pressure_bar: ['Discharge pressure', 'bar'],
+  suction_pressure_bar: ['Suction pressure', 'bar'],
+  flow_rate_m3h: ['Flow rate', 'cubic metres per hour'],
+  rpm: ['Speed', 'turns per minute'],
+  lubricant_quality_idx: ['Lubricant quality', '(0 to 1, higher is better)'],
+  power_draw_kw: ['Power draw', 'kilowatts'],
+  noise_db: ['Noise', 'decibels'],
+  corrosion_index: ['Corrosion', '(0 to 1, lower is better)'],
+  ambient_temp_c: ['Ambient temp', '°C'],
+  humidity_pct: ['Humidity', '%'],
+};
+
+const chartOptions = {
+  maintainAspectRatio: false,
+  animation: false,
+  scales: {
+    x: { title: { display: true, text: 'Reading number (a new one every second)' } },
+    y: { min: 0, max: 100, title: { display: true, text: 'Health score (%)' } },
+  },
+};
 
 const AssetHealthMonitor = () => {
-
-  const [sensordata, setSensordata] = useState({});
-  const [sensorLabels, setSensorLabels] = useState([]);
-  const [sensorValues, setSensorValues] = useState([]);
-
-  const [assetId, setAssetId] = useState('');
-  const [assetType, setAssetType] = useState('');
-  const [healthScore, setHealthScore] = useState(0);
-  const [rul, setRul] = useState(0);
-  const [hlabels, setHlabels] = useState([]);
-  const [xaxis, setXaxis] = useState([]);
-  const [alertActive, setAlertActive] = useState(false);
-  const [alertMessage, setAlertMessage] = useState('');
-  const [damageMechanism, setDamageMechanism] = useState('');
-  const [api571Ref, setApi571Ref] = useState('');
-  const [mechanismDescription, setMechanismDescription] = useState('');
-
-  // Health score below this threshold is considered dangerous
-  const threshold = 40;
-
-  // Tracks which asset the trend chart currently belongs to. The /predict
-  // feed walks a single shared time pointer across every asset in the
-  // fleet, so every few minutes it rolls off one asset's end-of-life data
-  // straight into the next asset's fresh start. Without this, the trend
-  // line would silently splice two unrelated assets together and show a
-  // misleading jump back up to a high health score.
-  const currentAssetRef = useRef(null);
+  const [reading, setReading] = useState(null);
+  // Trend points for the current asset only. The /predict feed walks one
+  // shared pointer across the whole fleet, so the history is reset whenever
+  // the asset changes instead of splicing two assets into one line.
+  const [history, setHistory] = useState([]);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     const fetchData = async () => {
-
       try {
-        // Make the GET request
-        const response = await axios.get('http://localhost:5000/predict');
-        const data = response.data;
-
-        const assetChanged = currentAssetRef.current !== null && currentAssetRef.current !== data.asset_id;
-        currentAssetRef.current = data.asset_id;
-
-        setAssetId(data.asset_id);
-        setAssetType(data.asset_type);
-
-        setXaxis(prevXaxis => assetChanged ? [data.time] : [...prevXaxis, data.time]);
-
-        const new_data = data.s_data || {};
-        setSensordata(new_data);
-        setSensorLabels(Object.keys(new_data));
-        setSensorValues(Object.values(new_data));
-
-        setHlabels(prevHlabels => assetChanged ? [data.health_score] : [...prevHlabels, data.health_score]);
-
-        setHealthScore(data.health_score);
-        setRul(data.rul);
-        setDamageMechanism(data.damage_mechanism || '');
-        setApi571Ref(data.api571_ref || '');
-        setMechanismDescription(data.mechanism_description || '');
-
-        if (data.alert) {
-          setAlertActive(true);
-          setAlertMessage(data.message || 'Critical asset condition detected. Schedule maintenance immediately.');
-        } else {
-          setAlertActive(false);
-          setAlertMessage('');
-        }
-
-      } catch (error) {
-        // Handle errors
-        console.error('Error fetching data:', error);
+        const { data } = await axios.get(`${API_URL}/predict`);
+        setReading(data);
+        setError('');
+        setHistory((previous) => {
+          const sameAsset = previous.length > 0 && previous[0].assetId === data.asset_id;
+          const point = { assetId: data.asset_id, time: data.time, score: data.health_score };
+          return sameAsset ? [...previous, point] : [point];
+        });
+      } catch {
+        setError('Live feed unavailable. Is the prediction backend (python app.py) running?');
       }
     };
 
-    // Call fetchData initially
     fetchData();
-
-    // Set up the interval to call fetchData every 1 second
     const intervalId = setInterval(fetchData, 1000);
-
-    // Clean up the interval to prevent memory leaks
     return () => clearInterval(intervalId);
   }, []);
 
-  const data = {
-    labels: sensorLabels,
+  if (!reading) {
+    return <div className="text-center mt-6 mb-10 text-gray-500">{error || 'Loading live feed…'}</div>;
+  }
+
+  const low = reading.health_score < THRESHOLD;
+  const trend = {
+    labels: history.map((point) => point.time),
     datasets: [
       {
-        label: 'Sensor data',
-        data: sensorValues,
-        backgroundColor: 'rgba(247, 148, 29, 0.2)',
-        borderColor: '#003DA5',
-        borderWidth: 4,
-        lineTension: 0.4,
+        label: 'Health score',
+        data: history.map((point) => point.score),
+        borderColor: low ? '#dc2626' : '#16a34a',
+        borderWidth: 3,
+        tension: 0.3,
       },
-
-    ],
-  };
-
-  const latestHealthScore = hlabels.length > 0 ? hlabels[hlabels.length - 1] : healthScore;
-  const trendColor = latestHealthScore < threshold ? 'red' : 'green';
-
-  const data1 = {
-    labels: xaxis,
-    datasets: [
       {
-        label: 'Health Score',
-        data: hlabels,
-        backgroundColor: 'rgba(247, 148, 29, 0.2)',
-        borderColor: trendColor,
-        borderWidth: 4,
-        lineTension: 0.4,
+        label: `Critical threshold (${THRESHOLD}%)`,
+        data: history.map(() => THRESHOLD),
+        borderColor: '#dc2626',
+        borderDash: [6, 6],
+        borderWidth: 1,
+        pointRadius: 0,
       },
-
-
     ],
-  };
-
-
-  const options = {
-    annotations: {
-      line1: {
-        type: 'line',
-        mode: 'horizontal',
-        scaleID: 'y-axis-0',
-        value: threshold, // Y-coordinate where the line will be drawn
-        borderColor: 'red', // Color of the line
-        borderWidth: 2 // Width of the line
-      }
-    },
-    maintainAspectRatio: false, // Prevent the chart from maintaining aspect ratio
-     // Set the maximum width of the chart
-    responsive: true ,// Allow the chart to be responsive
-    title: {
-      display: true,
-      text: 'Live updation of data',
-    },
-    scales: {
-      yAxes: [{
-        ticks: {
-          beginAtZero: true // Start the y-axis from zero
-        },
-        gridLines: {
-          color: (context) => {
-            // Change the grid line color for a specific value (e.g., threshold)
-            return context.tick.value === threshold ? 'red' : 'rgba(0, 0, 0, 0.1)';
-          }
-        }
-      }]
-    }
-  };
-
-  const healthOptions = {
-    ...options,
-    scales: {
-      yAxes: [{
-        ticks: {
-          beginAtZero: true,
-          max: 100,
-        },
-        gridLines: {
-          color: (context) => {
-            return context.tick.value === threshold ? 'red' : 'rgba(0, 0, 0, 0.1)';
-          }
-        }
-      }]
-    }
-  };
-
-  const containerStyle = {
-    minWidth: '700px' ,// Adjust the max width as needed
-    minHeight: '560px' ,// Adjust the max height as needed
   };
 
   return (
-    <>
-      <div className="text-center mt-6">
-        <div className="text-2xl font-bold text-hpcl-blue-900">
-          Live Feed &mdash; {assetId || '—'} {assetType && `(${assetType})`}
-        </div>
-      </div>
+    <div className="max-w-6xl mx-auto mt-10 mb-10 px-4">
+      <h2 className="text-2xl font-bold text-hpcl-blue-900 text-center">
+        Live Feed &mdash; {reading.asset_id} ({reading.asset_type})
+      </h2>
 
-      {alertActive && (
-        <div className="max-w-4xl mx-auto mt-4 p-4 rounded-lg bg-red-100 border-2 border-hpcl-orange text-red-800 font-semibold text-center">
-          {alertMessage}
+      {error && <div className="mt-4 p-3 rounded bg-red-100 border border-red-400 text-red-800 text-sm text-center">{error}</div>}
+
+      {reading.alert && (
+        <div role="alert" className="mt-4 p-4 rounded-lg bg-red-100 border-2 border-hpcl-orange text-red-800 font-semibold text-center">
+          {reading.message}
         </div>
       )}
 
-      <div className="flex justify-center items-center flex-wrap gap-4 mt-4">
+      <div className="flex justify-center flex-wrap gap-4 mt-4">
         <div className="flex flex-col items-center bg-white rounded shadow px-6 py-3">
           <span className="text-sm text-gray-500">Health Score</span>
-          <span className={`text-3xl font-bold ${healthScore < threshold ? 'text-red-600' : 'text-green-600'}`}>{healthScore}%</span>
+          <span className={`text-3xl font-bold ${low ? 'text-red-600' : 'text-green-600'}`}>{reading.health_score}%</span>
         </div>
         <div className="flex flex-col items-center bg-white rounded shadow px-6 py-3">
-          <span className="text-sm text-gray-500">Remaining Useful Life</span>
-          <span className="text-3xl font-bold text-hpcl-blue-900">{rul} days</span>
+          <span className="text-sm text-gray-500">Days of life left</span>
+          <span className="text-3xl font-bold text-hpcl-blue-900">{reading.rul} days</span>
         </div>
       </div>
 
-      {damageMechanism && (
+      {reading.damage_mechanism && (
         <div className="max-w-2xl mx-auto mt-4 p-4 rounded-lg bg-white shadow border-l-4 border-hpcl-blue-700">
-          <div className="text-xs uppercase tracking-wide text-gray-400">Likely Damage Mechanism</div>
-          <div className="text-lg font-bold text-hpcl-blue-900">{damageMechanism} <span className="text-sm font-normal text-gray-400">({api571Ref})</span></div>
-          <p className="text-sm text-gray-600 mt-1">{mechanismDescription}</p>
+          <DamageRisk mechanism={reading.damage_mechanism} description={reading.mechanism_description} />
+          <p className="text-xs text-gray-400 mt-2">General information, not detected from sensor readings.</p>
         </div>
       )}
 
-      <div className="flex justify-center items-center">
-
-        <div className="flex justify-between items-center flex-col mt-4 " >
-          <div className="font-bold text-3xl text-center">Live sensor data</div>
-          <div className="p-2 bg-white rounded shadow " style={containerStyle} >
-            <Line data={data} options={options} />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
+        <div>
+          <h3 className="font-bold text-xl text-center mb-2">Live sensor data</h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {Object.entries(reading.s_data).map(([key, value]) => {
+              const [label, unit] = SENSOR_LABELS[key] || [key, ''];
+              return (
+                <div key={key} className="bg-white rounded shadow p-3">
+                  <div className="text-xs text-gray-500">{label}</div>
+                  <div className="text-lg font-bold text-hpcl-blue-900">
+                    {Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 })}{' '}
+                    <span className="text-xs font-normal text-gray-500">{unit}</span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
-        <div className="flex justify-center items-center flex-col mt-4" >
-          <div className="font-bold text-3xl text-center">Health Score Trend</div>
-          <div className="p-2 bg-white rounded shadow" style={containerStyle}>
-            <Line data={data1} options={healthOptions} ticks={[0, 25, 50, 75, 100]}/>
-
+        <div className="min-w-0">
+          <h3 className="font-bold text-xl text-center mb-2">Health Score Trend</h3>
+          <div className="p-2 bg-white rounded shadow h-96">
+            <Line data={trend} options={chartOptions} />
           </div>
-           <div className='text-3xl font-bold'>Health Score: {healthScore}% &middot; RUL: {rul} days</div>
-
-
         </div>
       </div>
-    </>
+    </div>
   );
-
-}
+};
 
 export default AssetHealthMonitor;
